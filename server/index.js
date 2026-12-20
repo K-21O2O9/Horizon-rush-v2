@@ -32,6 +32,7 @@ const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  if (req.url === '/' || req.url === '/index.html') { res.writeHead(200, { 'content-type':'application/json','cache-control':'no-store' }); return res.end(JSON.stringify({ ok:true, service:'horizon-rush-multiplayer', health:'/health', websocket:'/ws', playersPerRoom:4, modes:['survival','distance'] })); }
   if (req.url === '/health') { res.writeHead(200, { 'content-type':'application/json','cache-control':'no-store' }); return res.end(JSON.stringify({ ok:true, service:'horizon-rush-multiplayer', playersPerRoom:4, modes:['survival','distance'] })); }
   res.writeHead(404, { 'content-type':'application/json' }); res.end(JSON.stringify({ error:'Not found' }));
 });
