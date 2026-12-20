@@ -76,7 +76,7 @@ class RoomManager {
     const alive = [...room.players.values()].filter(p => p.alive);
     if (room.mode === 'survival' && alive.length <= 1) {
       room.status = 'finished'; room.winnerId = alive[0]?.id || null;
-    } else if (room.mode === 'distance' && room.winnerId) room.status = 'finished';
+    } else if (room.mode === 'distance' && (room.winnerId || alive.length === 0)) room.status = 'finished';
     if (room.status === 'finished') this.broadcast(room, { type: 'race:finished', winnerId: room.winnerId, players: this.publicPlayers(room) });
   }
   leave(userId) {
