@@ -1,0 +1,81 @@
+(() => {
+  'use strict';
+  const cfg = window.HORIZON_MULTIPLAYER_CONFIG || {};
+  const css = `#hrmp{position:fixed;inset:0;z-index:99999;background:rgba(8,5,20,.94);backdrop-filter:blur(14px);color:#fff;font:600 14px Inter,system-ui,sans-serif;display:none;align-items:center;justify-content:center;padding:18px;box-sizing:border-box}#hrmp *{box-sizing:border-box}#hrmp .panel{width:min(100%,460px);max-height:90dvh;overflow:auto;border:1px solid #ff6fa855;border-radius:20px;padding:18px;background:linear-gradient(145deg,#211438,#100b20);box-shadow:0 18px 60px #0009}#hrmp h2{margin:0 0 6px;font-size:22px}#hrmp p{color:#cfc1e4;line-height:1.45}#hrmp button,#hrmp input{font:inherit;border-radius:11px;padding:12px;border:1px solid #ffffff24}#hrmp button{background:#392552;color:#fff;width:100%;margin:5px 0;cursor:pointer}#hrmp button.primary{background:linear-gradient(90deg,#ff3d8f,#ff8a4c);border:0;font-weight:900}#hrmp input{width:100%;background:#100b20;color:#fff;margin:4px 0 8px}#hrmp .split{display:grid;grid-template-columns:1fr 1fr;gap:8px}#hrmp .muted{font-size:12px;color:#b5a7c9}#hrmp .players{display:grid;gap:7px;margin:12px 0}#hrmp .player{display:flex;align-items:center;gap:9px;padding:9px;border-radius:10px;background:#ffffff0b}#hrmp .orb{width:25px;height:25px;border-radius:50%;background:linear-gradient(135deg,#ff5ca8,#7c6bff);box-shadow:0 0 12px #ff5ca866}#hrmp .status{color:#7fffe0;font-size:12px}#hrmp .close{background:transparent;border-color:#ffffff30}#hrmp .error{color:#ff9cb8;min-height:18px;font-size:12px}#hrmp-hud{position:fixed;z-index:9998;top:max(10px,env(safe-area-inset-top));right:10px;width:min(210px,48vw);padding:8px;border:1px solid #ff6fa855;border-radius:12px;background:#100b20d9;color:#fff;font:600 11px Inter,system-ui,sans-serif;display:none;pointer-events:none}#hrmp-hud b{color:#ff9ac7}#hrmp-hud .line{display:flex;justify-content:space-between;gap:5px;margin:3px 0}#hrmp-hud .dead{opacity:.45;text-decoration:line-through}@media(max-width:380px){#hrmp .panel{padding:13px}#hrmp-hud{font-size:10px}}`;
+  const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
+  const modal = document.createElement('div'); modal.id = 'hrmp';
+  modal.innerHTML = `<div class="panel"><h2>HORIZON RUSH · MULTIPLAYER</h2><p>Race with up to 4 players. Choose a mode, then find a public race or create/join a private room.</p><div class="split"><button class="primary" data-act="public-survival">Infinite Survival</button><button class="primary" data-act="public-distance">Random Distance</button></div><p class="muted">Infinite Survival · last runner alive wins<br>Random Distance · shared 1,000–3,000 m finish</p><hr style="border-color:#ffffff18"><button data-act="create-survival">Create private · Survival</button><button data-act="create-distance">Create private · Distance</button><input id="hrmp-code" maxlength="6" placeholder="PRIVATE ROOM CODE" autocomplete="off"><button data-act="join">Join private room</button><div id="hrmp-room" hidden><p>Room <b id="hrmp-room-code"></b> · <span id="hrmp-room-mode"></span></p><p id="hrmp-room-info" class="muted"></p><div id="hrmp-players" class="players"></div><button class="primary" data-act="ready">Start race (room host)</button></div><div class="error" id="hrmp-error" role="status"></div><button class="close" data-act="close">Close</button></div>`;
+  document.body.appendChild(modal);
+  const hud = document.createElement('div'); hud.id='hrmp-hud'; document.body.appendChild(hud);
+  let socket = null, room = null, mode = null, connected = false, raceActive = false, lastSend = 0, lastProgress = 0, eliminated = false;
+  const $ = id => document.getElementById(id);
+  const say = msg => { $('hrmp-error').textContent = msg || ''; };
+  const open = () => { modal.style.display='flex'; say(''); };
+  const close = () => { modal.style.display='none'; };
+  function renderRoom(r) {
+    room = r; $('hrmp-room').hidden = false; $('hrmp-room-code').textContent = r.id; $('hrmp-room-mode').textContent = r.mode === 'survival' ? 'Infinite Survival' : `Random Distance · ${r.targetDistance} m`;
+    $('hrmp-room-info').textContent = `${r.players.length}/4 players · ${r.status}`;
+    $('hrmp-players').innerHTML = r.players.map(p => `<div class="player"><span class="orb"></span><span>${escapeHtml(p.name)}</span><span style="margin-left:auto" class="status">${p.alive ? Math.floor(p.progress)+' m' : 'OUT'}</span></div>`).join('');
+  }
+  const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  async function token() {
+    if (!window.supabase || !cfg.supabaseUrl || !cfg.supabaseAnonKey || cfg.supabaseAnonKey.startsWith('YOUR_')) throw new Error('Set your Supabase URL and anon key in client/config.js first.');
+    const client = window.__horizonSupabase || (window.__horizonSupabase = window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}));
+    const {data,error}=await client.auth.getSession(); if(error) throw error;
+    if(!data.session?.access_token) throw new Error('Please sign in to your K210209 Studios account before multiplayer.');
+    return data.session.access_token;
+  }
+  async function connect() {
+    if(socket?.readyState===WebSocket.OPEN) return;
+    const t=await token(); if(!cfg.serverUrl || cfg.serverUrl.includes('YOUR-RENDER')) throw new Error('Set your Render WebSocket URL in client/config.js.');
+    await new Promise((resolve,reject)=>{
+      socket=new WebSocket(cfg.serverUrl+'?token='+encodeURIComponent(t)); let settled=false;
+      const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Multiplayer server timed out.'));socket?.close();}},12000);
+      socket.onopen=()=>{connected=true; if(!settled){settled=true;clearTimeout(timeout);resolve();}};
+      socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Could not connect to the multiplayer server.'));}};
+      socket.onclose=e=>{connected=false;raceActive=false;hud.style.display='none';if(!settled){settled=true;clearTimeout(timeout);reject(new Error(e.reason||'Connection closed.'));}};
+      socket.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return} handle(m)};
+    });
+  }
+  function send(type,data={}) { if(socket?.readyState!==WebSocket.OPEN) throw new Error('Not connected. Reopen multiplayer and reconnect.'); socket.send(JSON.stringify({type,...data})); }
+  function handle(m) {
+    if(m.type==='error'){say(m.message);return;}
+    if(m.type==='room:joined'){renderRoom(m.room);say('Room ready. Invite friends with the code above.');}
+    if(m.type==='room:update'){renderRoom(m.room);}
+    if(m.type==='race:countdown'){say(`Race starts in ${m.seconds}…`);}
+    if(m.type==='race:start'){mode=m.mode;room=room||{};room.targetDistance=m.targetDistance;raceActive=true;eliminated=false;lastProgress=0;close();hud.style.display='block'; if(window.HORIZON_START_MULTIPLAYER) window.HORIZON_START_MULTIPLAYER(m);}
+    if(m.type==='race:state'){drawHud(m.players,m.winnerId); if(m.winnerId) showResult(m.winnerId,m.players);}
+    if(m.type==='player:eliminated'){drawHud(m.players);}
+    if(m.type==='race:finished'){raceActive=false;drawHud(m.players,m.winnerId);showResult(m.winnerId,m.players);}
+  }
+  function drawHud(players,winnerId){
+    const sorted=[...players].sort((a,b)=>(b.alive-a.alive)||b.progress-a.progress);
+    hud.innerHTML=`<div><b>${mode==='survival'?'INFINITE SURVIVAL':'DISTANCE RACE'}</b></div>`+sorted.map((p,i)=>`<div class="line ${p.alive?'':'dead'}"><span>${i+1}. ${escapeHtml(p.name)}</span><span>${p.alive?Math.floor(p.progress)+'m':'OUT'}</span></div>`).join('')+(winnerId?'<div class="status">Race complete</div>':'');
+  }
+  function showResult(winnerId,players){
+    const winner=players.find(p=>p.id===winnerId); open(); $('hrmp-room').hidden=false;
+    $('hrmp-room-info').innerHTML=`<b>${winner?escapeHtml(winner.name)+' wins!':'No winner this round.'}</b><br>Race complete. Return to lobby to play again.`;
+    $('hrmp-players').innerHTML=[...players].sort((a,b)=>b.progress-a.progress).map(p=>`<div class="player"><span class="orb"></span>${escapeHtml(p.name)} <span style="margin-left:auto">${p.alive?'Winner / Survived':'Eliminated'}</span></div>`).join('');
+    say('');
+  }
+  async function act(a){
+    try {
+      if(a==='close'){close();return;}
+      if(a==='join'){await connect();mode=null;send('room:join',{code:$('hrmp-code').value.trim().toUpperCase()});return;}
+      if(a==='ready'){send('race:ready');return;}
+      const [kind,gameMode]=a.split('-'); mode=gameMode;
+      await connect(); if(kind==='public') send('queue:join',{mode}); else send('room:create',{mode});
+    } catch(e){say(e.message||'Something went wrong.');}
+  }
+  modal.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act);});
+  function tick(progress,player){
+    if(!raceActive||eliminated||!connected)return;
+    const now=performance.now(); if(now-lastSend<100)return; lastSend=now;
+    const n=Math.max(lastProgress,Number(progress)||0);lastProgress=n;
+    let state='run';if(player?.slide>0)state='slide';else if(player?.dash>0)state='dash';else if(player?.flip>0)state='flip';else if(player&&!player.ground)state='jump';
+    try{send('race:update',{progress:n,state});}catch{}
+    if(mode==='distance'&&room?.targetDistance&&n>=room.targetDistance){raceActive=false;hud.style.display='none';}
+  }
+  function eliminate(reason='fell'){if(!raceActive||eliminated)return;eliminated=true;try{send('race:eliminate',{reason});}catch{};say('You are eliminated. Watch the remaining racers.');}
+  window.HRMP={open,close,tick,eliminate,get active(){return raceActive},get mode(){return mode},get room(){return room}};
+})();
