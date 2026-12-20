@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: horizon-rush-multiplayer
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://k210209-studios.online,https://www.k210209-studios.online
