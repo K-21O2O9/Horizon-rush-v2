@@ -1,6 +1,8 @@
 'use strict';
 require('dotenv').config();
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { createRemoteJWKSet, jwtVerify } = require('jose');
 const { RoomManager } = require('./rooms');
@@ -32,6 +34,21 @@ const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  if (req.method === 'GET' && req.url && req.url.startsWith('/client/')) {
+    let pathname;
+    try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
+    catch { res.writeHead(400); return res.end('Bad request'); }
+    const root = path.resolve(__dirname, '..', 'client');
+    const file = path.resolve(root, '.' + pathname.slice('/client'.length));
+    if (!file.startsWith(root + path.sep)) { res.writeHead(403); return res.end('Forbidden'); }
+    const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.svg':'image/svg+xml', '.mp3':'audio/mpeg', '.woff2':'font/woff2' };
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(err.code === 'ENOENT' ? 404 : 500, { 'content-type':'text/plain; charset=utf-8' }); return res.end(err.code === 'ENOENT' ? 'Not found' : 'Server error'); }
+      res.writeHead(200, { 'content-type':types[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control':'no-cache', 'x-content-type-options':'nosniff' });
+      res.end(data);
+    });
+    return;
+  }
   if (req.url === '/' || req.url === '/index.html') { res.writeHead(200, { 'content-type':'application/json','cache-control':'no-store' }); return res.end(JSON.stringify({ ok:true, service:'horizon-rush-multiplayer', health:'/health', websocket:'/ws', playersPerRoom:4, modes:['survival','distance'] })); }
   if (req.url === '/health') { res.writeHead(200, { 'content-type':'application/json','cache-control':'no-store' }); return res.end(JSON.stringify({ ok:true, service:'horizon-rush-multiplayer', playersPerRoom:4, modes:['survival','distance'] })); }
   res.writeHead(404, { 'content-type':'application/json' }); res.end(JSON.stringify({ error:'Not found' }));
