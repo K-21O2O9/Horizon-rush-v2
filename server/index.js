@@ -4,35 +4,17 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { WebSocketServer } = require('ws');
-const { createRemoteJWKSet, jwtVerify } = require('jose');
+const { randomUUID } = require('node:crypto');
 const { RoomManager } = require('./rooms');
 const PORT = Number(process.env.PORT || 10000);
-const SUPABASE_URL = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 const manager = new RoomManager({ maxPlayers: Math.min(4, Math.max(2, Number(process.env.MAX_PLAYERS_PER_ROOM || 4))), emptyTtlMs: Number(process.env.ROOM_EMPTY_TTL_MS || 60000) });
-let jwks;
-if (SUPABASE_URL) jwks = createRemoteJWKSet(new URL(`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`));
-
-async function authenticate(token) {
-  if (!token) throw new Error('Sign in to your K210209 Studios account first.');
-  if (!SUPABASE_URL) throw new Error('Server is not configured: SUPABASE_URL is missing.');
-  const options = { algorithms: ['ES256','RS256','HS256'], audience: 'authenticated' };
-  let payload;
-  if (process.env.SUPABASE_JWT_SECRET) {
-    const { jwtVerify: verify } = require('jose');
-    ({ payload } = await verify(token, new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET), options));
-  } else {
-    ({ payload } = await jwtVerify(token, jwks, options));
-  }
-  if (!payload.sub) throw new Error('Invalid account token.');
-  return { id: payload.sub, name: String(payload.user_metadata?.display_name || payload.user_metadata?.full_name || payload.email?.split('@')[0] || 'Runner').slice(0,20) };
-}
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
   if (origin && allowedOrigins.length && !allowedOrigins.includes(origin)) { res.writeHead(403); return res.end('Origin not allowed'); }
   res.setHeader('Access-Control-Allow-Origin', origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if (req.method === 'GET' && req.url && req.url.startsWith('/client/')) {
     let pathname;
@@ -61,12 +43,11 @@ server.on('upgrade', (req, socket, head) => {
   if (url.pathname !== '/ws') return socket.destroy();
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req, url));
 });
-wss.on('connection', async (ws, req, url) => {
-  try {
-    const user = await authenticate(url.searchParams.get('token'));
-    user.socket = ws; ws.user = user; ws.isAlive = true;
-    ws.send(JSON.stringify({ type:'connected', user:{ id:user.id, name:user.name } }));
-  } catch (e) { ws.send(JSON.stringify({ type:'error', message:e.message || 'Authentication failed' })); ws.close(1008, 'Authentication failed'); return; }
+wss.on('connection', (ws, req, url) => {
+  const requestedName = String(url.searchParams.get('name') || 'Runner').replace(/[<>\u0000-\u001f]/g, '').trim();
+  const user = { id: randomUUID(), name: (requestedName || 'Runner').slice(0, 20), socket: ws };
+  ws.user = user; ws.isAlive = true;
+  ws.send(JSON.stringify({ type:'connected', user:{ id:user.id, name:user.name } }));
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', raw => {
     let msg; try { msg = JSON.parse(raw.toString()); } catch { return ws.send(JSON.stringify({type:'error',message:'Invalid message'})); }
