@@ -20,18 +20,12 @@
     $('hrmp-players').innerHTML = r.players.map(p => `<div class="player"><span class="orb"></span><span>${escapeHtml(p.name)}${p.id === r.hostId ? ' · HOST' : ''}</span><span style="margin-left:auto" class="status">${p.finishedAt ? 'FINISHED' : p.alive ? Math.floor(p.progress)+' m' : 'OUT'}</span></div>`).join('');
   }
   const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  async function token() {
-    if (!window.supabase || !cfg.supabaseUrl || !cfg.supabaseAnonKey || cfg.supabaseAnonKey.startsWith('YOUR_')) throw new Error('Set your Supabase URL and anon key in client/config.js first.');
-    const client = window.__horizonSupabase || (window.__horizonSupabase = window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}));
-    const {data,error}=await client.auth.getSession(); if(error) throw error;
-    if(!data.session?.access_token) throw new Error('Please sign in to your K210209 Studios account before multiplayer.');
-    return data.session.access_token;
-  }
   async function connect() {
     if(socket?.readyState===WebSocket.OPEN) return;
-    const t=await token(); if(!cfg.serverUrl || cfg.serverUrl.includes('YOUR-RENDER')) throw new Error('Set your Render WebSocket URL in client/config.js.');
+    if(!cfg.serverUrl || cfg.serverUrl.includes('YOUR-RENDER')) throw new Error('Set your Render WebSocket URL in client/config.js first.');
     await new Promise((resolve,reject)=>{
-      socket=new WebSocket(cfg.serverUrl+'?token='+encodeURIComponent(t)); let settled=false;
+      const guestName='Runner '+Math.floor(1000+Math.random()*9000);
+       socket=new WebSocket(cfg.serverUrl+'?name='+encodeURIComponent(guestName)); let settled=false;
       const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Multiplayer server timed out.'));socket?.close();}},12000);
       socket.onopen=()=>{connected=true; if(!settled){settled=true;clearTimeout(timeout);resolve();}};
       socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Could not connect to the multiplayer server.'));}};
