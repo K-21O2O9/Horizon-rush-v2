@@ -30,3 +30,25 @@ test('survival declares final remaining player winner', () => {
   m.eliminate('a');m.eliminate('b');
   assert.equal(room.status,'finished');assert.equal(room.winnerId,'c');
 });
+
+test('only the room host can start a race and host transfers on leave', () => {
+  const m = new RoomManager();
+  const r = m.create({id:'host',name:'Host',socket:sock},'survival',true);
+  m.joinPrivate({id:'guest',name:'Guest',socket:sock},r.id);
+  assert.throws(()=>m.start('guest'),/Only the room host/);
+  m.leave('host');
+  assert.equal(m.snapshot(m.rooms.get(r.id)).hostId,'guest');
+  assert.throws(()=>m.start('guest'),/At least 2 players/);
+});
+
+test('countdown is cancelled when the room drops below two players', () => {
+  const m = new RoomManager();
+  const r = m.create({id:'a',name:'A',socket:sock},'survival',true);
+  m.joinPrivate({id:'b',name:'B',socket:sock},r.id);
+  m.start('a');
+  const room = m.rooms.get(r.id);
+  assert.equal(room.status,'countdown');
+  m.leave('b');
+  assert.equal(room.status,'waiting');
+  assert.equal(room.timer,null);
+});
