@@ -7,7 +7,7 @@
   modal.innerHTML = `<div class="panel"><h2>HORIZON RUSH · MULTIPLAYER</h2><p>Race with up to 4 players. Choose a mode, then find a public race or create/join a private room.</p><div class="split"><button class="primary" data-act="public-survival">Infinite Survival</button><button class="primary" data-act="public-distance">Random Distance</button></div><p class="muted">Infinite Survival · last runner alive wins<br>Random Distance · shared 1,000–3,000 m finish</p><hr style="border-color:#ffffff18"><button data-act="create-survival">Create private · Survival</button><button data-act="create-distance">Create private · Distance</button><input id="hrmp-code" maxlength="6" placeholder="PRIVATE ROOM CODE" autocomplete="off"><button data-act="join">Join private room</button><div id="hrmp-room" hidden><p>Room <b id="hrmp-room-code"></b> · <span id="hrmp-room-mode"></span></p><p id="hrmp-room-info" class="muted"></p><div id="hrmp-players" class="players"></div><button class="primary" data-act="ready">Start race (room host)</button></div><div class="error" id="hrmp-error" role="status"></div><button class="close" data-act="close">Close</button></div>`;
   document.body.appendChild(modal);
   const hud = document.createElement('div'); hud.id='hrmp-hud'; document.body.appendChild(hud);
-  let socket = null, room = null, mode = null, connected = false, raceActive = false, lastSend = 0, lastProgress = 0, eliminated = false;
+  let socket = null, room = null, mode = null, selfId = null, connected = false, raceActive = false, lastSend = 0, lastProgress = 0, eliminated = false;
   const $ = id => document.getElementById(id);
   const say = msg => { $('hrmp-error').textContent = msg || ''; };
   const open = () => { modal.style.display='flex'; say(''); };
@@ -15,7 +15,9 @@
   function renderRoom(r) {
     room = r; $('hrmp-room').hidden = false; $('hrmp-room-code').textContent = r.id; $('hrmp-room-mode').textContent = r.mode === 'survival' ? 'Infinite Survival' : `Random Distance · ${r.targetDistance} m`;
     $('hrmp-room-info').textContent = `${r.players.length}/4 players · ${r.status}`;
-    $('hrmp-players').innerHTML = r.players.map(p => `<div class="player"><span class="orb"></span><span>${escapeHtml(p.name)}</span><span style="margin-left:auto" class="status">${p.alive ? Math.floor(p.progress)+' m' : 'OUT'}</span></div>`).join('');
+    const startButton = modal.querySelector('[data-act="ready"]');
+    if (startButton) startButton.hidden = !!r.hostId && r.hostId !== selfId;
+    $('hrmp-players').innerHTML = r.players.map(p => `<div class="player"><span class="orb"></span><span>${escapeHtml(p.name)}${p.id === r.hostId ? ' · HOST' : ''}</span><span style="margin-left:auto" class="status">${p.finishedAt ? 'FINISHED' : p.alive ? Math.floor(p.progress)+' m' : 'OUT'}</span></div>`).join('');
   }
   const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   async function token() {
@@ -39,6 +41,7 @@
   }
   function send(type,data={}) { if(socket?.readyState!==WebSocket.OPEN) throw new Error('Not connected. Reopen multiplayer and reconnect.'); socket.send(JSON.stringify({type,...data})); }
   function handle(m) {
+    if(m.type==='connected'){selfId=m.user?.id||null;if(room)renderRoom(room);return;}
     if(m.type==='error'){say(m.message);return;}
     if(m.type==='room:joined'){renderRoom(m.room);say('Room ready. Invite friends with the code above.');}
     if(m.type==='room:update'){renderRoom(m.room);}
@@ -50,12 +53,12 @@
   }
   function drawHud(players,winnerId){
     const sorted=[...players].sort((a,b)=>(b.alive-a.alive)||b.progress-a.progress);
-    hud.innerHTML=`<div><b>${mode==='survival'?'INFINITE SURVIVAL':'DISTANCE RACE'}</b></div>`+sorted.map((p,i)=>`<div class="line ${p.alive?'':'dead'}"><span>${i+1}. ${escapeHtml(p.name)}</span><span>${p.alive?Math.floor(p.progress)+'m':'OUT'}</span></div>`).join('')+(winnerId?'<div class="status">Race complete</div>':'');
+    hud.innerHTML=`<div><b>${mode==='survival'?'INFINITE SURVIVAL':'DISTANCE RACE'}</b></div>`+sorted.map((p,i)=>`<div class="line ${p.alive?'':'dead'}"><span>${i+1}. ${escapeHtml(p.name)}</span><span>${p.finishedAt?'FINISHED':p.alive?Math.floor(p.progress)+'m':'OUT'}</span></div>`).join('')+(winnerId?'<div class="status">Race complete</div>':'');
   }
   function showResult(winnerId,players){
     const winner=players.find(p=>p.id===winnerId); open(); $('hrmp-room').hidden=false;
     $('hrmp-room-info').innerHTML=`<b>${winner?escapeHtml(winner.name)+' wins!':'No winner this round.'}</b><br>Race complete. Return to lobby to play again.`;
-    $('hrmp-players').innerHTML=[...players].sort((a,b)=>b.progress-a.progress).map(p=>`<div class="player"><span class="orb"></span>${escapeHtml(p.name)} <span style="margin-left:auto">${p.alive?'Winner / Survived':'Eliminated'}</span></div>`).join('');
+    $('hrmp-players').innerHTML=[...players].sort((a,b)=>b.progress-a.progress).map(p=>`<div class="player"><span class="orb"></span>${escapeHtml(p.name)} <span style="margin-left:auto">${p.finishedAt?(p.id===winnerId?'Winner':'Finished'):(p.alive?'Survived':'Eliminated')}</span></div>`).join('');
     say('');
   }
   async function act(a){
