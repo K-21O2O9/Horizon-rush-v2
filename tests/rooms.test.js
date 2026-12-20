@@ -52,3 +52,17 @@ test('countdown is cancelled when the room drops below two players', () => {
   assert.equal(room.status,'waiting');
   assert.equal(room.timer,null);
 });
+
+test('distance race finishes with no winner when all runners are eliminated', () => {
+  const m = new RoomManager();
+  const r = m.create({id:'a',name:'A',socket:sock},'distance',true);
+  m.joinPrivate({id:'b',name:'B',socket:sock},r.id);
+  m.start('a');
+  const room = m.rooms.get(r.id);
+  clearTimeout(room.timer);
+  room.status = 'racing';
+  m.eliminate('a');
+  m.eliminate('b');
+  assert.equal(room.status,'finished');
+  assert.equal(room.winnerId,null);
+});
