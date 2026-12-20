@@ -1,0 +1,95 @@
+'use strict';
+const crypto = require('node:crypto');
+const MAX_PLAYERS = 4;
+const MODES = new Set(['survival', 'distance']);
+const code = () => crypto.randomBytes(3).toString('hex').toUpperCase();
+const seed = () => crypto.randomBytes(4).readUInt32BE(0);
+const distance = () => 1000 + crypto.randomInt(0, 2001);
+
+class RoomManager {
+  constructor({ maxPlayers = MAX_PLAYERS, emptyTtlMs = 60000, onEvent = () => {} } = {}) {
+    this.maxPlayers = maxPlayers; this.emptyTtlMs = emptyTtlMs; this.onEvent = onEvent;
+    this.rooms = new Map(); this.userRooms = new Map();
+  }
+  create(user, mode, isPrivate = false) {
+    if (!MODES.has(mode)) throw new Error('Unknown game mode');
+    this.leave(user.id);
+    let id; do { id = code(); } while (this.rooms.has(id));
+    const room = { id, mode, private: !!isPrivate, seed: seed(), targetDistance: mode === 'distance' ? distance() : null,
+      status: 'waiting', players: new Map(), createdAt: Date.now(), startedAt: null, winnerId: null, timer: null };
+    this.rooms.set(id, room); this.joinRoom(room, user); return this.snapshot(room);
+  }
+  joinPublic(user, mode) {
+    if (!MODES.has(mode)) throw new Error('Unknown game mode');
+    this.leave(user.id);
+    let room = [...this.rooms.values()].find(r => !r.private && r.mode === mode && r.status === 'waiting' && r.players.size < this.maxPlayers);
+    if (!room) return this.create(user, mode, false);
+    this.joinRoom(room, user); return this.snapshot(room);
+  }
+  joinPrivate(user, roomId) {
+    this.leave(user.id); const room = this.rooms.get(String(roomId || '').toUpperCase());
+    if (!room || !room.private) throw new Error('Private room not found');
+    if (room.status !== 'waiting' || room.players.size >= this.maxPlayers) throw new Error('Room is full or already started');
+    this.joinRoom(room, user); return this.snapshot(room);
+  }
+  joinRoom(room, user) {
+    if (room.players.size >= this.maxPlayers) throw new Error('Room is full');
+    const p = { id: user.id, name: String(user.name || 'Runner').slice(0, 20), socket: user.socket,
+      alive: true, progress: 0, state: 'run', updatedAt: Date.now(), finishedAt: null };
+    room.players.set(user.id, p); this.userRooms.set(user.id, room.id);
+    this.broadcast(room, { type: 'room:update', room: this.snapshot(room) });
+  }
+  start(userId) {
+    const room = this.getForUser(userId); if (!room) throw new Error('Not in a room');
+    if (room.status !== 'waiting') throw new Error('Race already started');
+    if (room.players.size < 2) throw new Error('At least 2 players are required');
+    room.status = 'countdown'; room.startedAt = Date.now();
+    this.broadcast(room, { type: 'race:countdown', seconds: 3, mode: room.mode, seed: room.seed, targetDistance: room.targetDistance });
+    room.timer = setTimeout(() => { room.status = 'racing'; this.broadcast(room, { type: 'race:start', mode: room.mode, seed: room.seed, targetDistance: room.targetDistance, startedAt: Date.now() }); }, 3000);
+    return this.snapshot(room);
+  }
+  update(userId, data) {
+    const room = this.getForUser(userId); if (!room || room.status !== 'racing') return;
+    const p = room.players.get(userId); if (!p || !p.alive) return;
+    const progress = Number(data.progress);
+    if (!Number.isFinite(progress)) return;
+    const elapsedSeconds = Math.max(0, (Date.now() - room.startedAt) / 1000);
+    const plausibleMax = elapsedSeconds * 20 + 35; // game speed is normally <=15 m/s; small network/clock tolerance
+    p.progress = Math.max(p.progress, Math.min(plausibleMax, 1000000, Math.max(0, progress)));
+    p.state = ['run','jump','dash','flip','slide'].includes(data.state) ? data.state : 'run'; p.updatedAt = Date.now();
+    if (room.mode === 'distance' && p.progress >= room.targetDistance) {
+      p.finishedAt = Date.now(); p.alive = false;
+      if (!room.winnerId) room.winnerId = userId;
+      this.finishIfDone(room);
+    }
+    this.broadcast(room, { type: 'race:state', players: this.publicPlayers(room), winnerId: room.winnerId });
+  }
+  eliminate(userId, reason = 'eliminated') {
+    const room = this.getForUser(userId); if (!room || room.status !== 'racing') return;
+    const p = room.players.get(userId); if (!p || !p.alive) return;
+    p.alive = false; p.state = 'eliminated';
+    this.broadcast(room, { type: 'player:eliminated', playerId: userId, reason, players: this.publicPlayers(room) });
+    this.finishIfDone(room);
+  }
+  finishIfDone(room) {
+    const alive = [...room.players.values()].filter(p => p.alive);
+    if (room.mode === 'survival' && alive.length <= 1) {
+      room.status = 'finished'; room.winnerId = alive[0]?.id || null;
+    } else if (room.mode === 'distance' && room.winnerId) room.status = 'finished';
+    if (room.status === 'finished') this.broadcast(room, { type: 'race:finished', winnerId: room.winnerId, players: this.publicPlayers(room) });
+  }
+  leave(userId) {
+    const room = this.getForUser(userId); if (!room) return;
+    const p = room.players.get(userId); room.players.delete(userId); this.userRooms.delete(userId);
+    if (room.status === 'racing' && p?.alive) this.finishIfDone(room);
+    this.broadcast(room, { type: 'room:update', room: this.snapshot(room) });
+    if (!room.players.size) {
+      clearTimeout(room.timer); room.timer = setTimeout(() => { if (!room.players.size) this.rooms.delete(room.id); }, this.emptyTtlMs);
+    }
+  }
+  getForUser(userId) { const id = this.userRooms.get(userId); return id ? this.rooms.get(id) : null; }
+  publicPlayers(room) { return [...room.players.values()].map(({ id, name, alive, progress, state, finishedAt }) => ({ id, name, alive, progress, state, finishedAt })); }
+  snapshot(room) { return { id: room.id, mode: room.mode, private: room.private, status: room.status, seed: room.seed, targetDistance: room.targetDistance, players: this.publicPlayers(room), maxPlayers: this.maxPlayers }; }
+  broadcast(room, msg) { for (const p of room.players.values()) if (p.socket?.readyState === 1) p.socket.send(JSON.stringify(msg)); }
+}
+module.exports = { RoomManager, MODES };
