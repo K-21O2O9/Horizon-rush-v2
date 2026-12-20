@@ -16,7 +16,7 @@ class RoomManager {
     this.leave(user.id);
     let id; do { id = code(); } while (this.rooms.has(id));
     const room = { id, mode, private: !!isPrivate, seed: seed(), targetDistance: mode === 'distance' ? distance() : null,
-      status: 'waiting', players: new Map(), createdAt: Date.now(), startedAt: null, winnerId: null, timer: null };
+      status: 'waiting', hostId: user.id, players: new Map(), createdAt: Date.now(), startedAt: null, winnerId: null, timer: null };
     this.rooms.set(id, room); this.joinRoom(room, user); return this.snapshot(room);
   }
   joinPublic(user, mode) {
@@ -42,6 +42,7 @@ class RoomManager {
   start(userId) {
     const room = this.getForUser(userId); if (!room) throw new Error('Not in a room');
     if (room.status !== 'waiting') throw new Error('Race already started');
+    if (room.hostId !== userId) throw new Error('Only the room host can start the race');
     if (room.players.size < 2) throw new Error('At least 2 players are required');
     room.status = 'countdown'; room.startedAt = Date.now();
     this.broadcast(room, { type: 'race:countdown', seconds: 3, mode: room.mode, seed: room.seed, targetDistance: room.targetDistance });
@@ -81,6 +82,10 @@ class RoomManager {
   leave(userId) {
     const room = this.getForUser(userId); if (!room) return;
     const p = room.players.get(userId); room.players.delete(userId); this.userRooms.delete(userId);
+    if (room.hostId === userId) room.hostId = room.players.keys().next().value || null;
+    if (room.status === 'countdown' && room.players.size < 2) {
+      clearTimeout(room.timer); room.timer = null; room.status = 'waiting'; room.startedAt = null;
+    }
     if (room.status === 'racing' && p?.alive) this.finishIfDone(room);
     this.broadcast(room, { type: 'room:update', room: this.snapshot(room) });
     if (!room.players.size) {
@@ -89,7 +94,7 @@ class RoomManager {
   }
   getForUser(userId) { const id = this.userRooms.get(userId); return id ? this.rooms.get(id) : null; }
   publicPlayers(room) { return [...room.players.values()].map(({ id, name, alive, progress, state, finishedAt }) => ({ id, name, alive, progress, state, finishedAt })); }
-  snapshot(room) { return { id: room.id, mode: room.mode, private: room.private, status: room.status, seed: room.seed, targetDistance: room.targetDistance, players: this.publicPlayers(room), maxPlayers: this.maxPlayers }; }
+  snapshot(room) { return { id: room.id, mode: room.mode, private: room.private, status: room.status, hostId: room.hostId, seed: room.seed, targetDistance: room.targetDistance, players: this.publicPlayers(room), maxPlayers: this.maxPlayers }; }
   broadcast(room, msg) { for (const p of room.players.values()) if (p.socket?.readyState === 1) p.socket.send(JSON.stringify(msg)); }
 }
 module.exports = { RoomManager, MODES };
