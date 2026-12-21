@@ -115,3 +115,18 @@ test('world coordinates are preserved in authoritative player snapshots', () => 
   const player=m.snapshot(state).players.find(p=>p.id==='guest');
   assert.equal(player.worldX,1234); assert.equal(player.worldY,-220); assert.equal(player.sequence,1);
 });
+
+
+test('elimination advances the player snapshot sequence and broadcasts the full roster', () => {
+  const messages=[]; const localSock={readyState:1,send(raw){messages.push(JSON.parse(raw));}};
+  const m=new RoomManager(); const r=m.create({id:'host',name:'Host',socket:localSock},'survival',true);
+  m.joinPrivate({id:'guest',name:'Guest',socket:localSock},r.id);
+  m.start('host'); const room=m.rooms.get(r.id); clearTimeout(room.timer); room.status='racing';
+  const before=room.players.get('guest').sequence;
+  m.eliminate('guest');
+  const after=room.players.get('guest');
+  assert.equal(after.sequence,before+1);
+  const event=messages.filter(x=>x.type==='player:eliminated').at(-1);
+  assert.deepEqual(event.players.map(p=>p.id).sort(),['guest','host']);
+  assert.equal(event.players.find(p=>p.id==='guest').alive,false);
+});
