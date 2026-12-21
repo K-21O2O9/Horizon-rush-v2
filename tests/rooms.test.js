@@ -84,3 +84,34 @@ test('race snapshots retain bounded live position and animation state', () => {
   assert.equal(bounded.worldY,2000); assert.equal(bounded.offset,200);
   assert.ok(bounded.rotation <= Math.PI * 2);
 });
+
+
+test('every room member including host receives the same authoritative player roster', () => {
+  const received = new Map();
+  const socketFor = id => ({ readyState:1, send(raw) { const message=JSON.parse(raw); const list=received.get(id)||[]; list.push(message); received.set(id,list); } });
+  const m = new RoomManager();
+  const host={id:'host',name:'Host',socket:socketFor('host')};
+  const room=m.create(host,'survival',true);
+  for (const id of ['p2','p3','p4']) m.joinPrivate({id,name:id.toUpperCase(),socket:socketFor(id)},room.id);
+  m.start('host');
+  const state=m.rooms.get(room.id); clearTimeout(state.timer); state.status='racing'; state.startedAt=Date.now()-1000;
+  for (const id of ['host','p2','p3','p4']) m.update(id,{progress:5,worldX:300+id.length,worldY:-50,state:'jump'});
+  m.broadcastStates();
+  const expected=['host','p2','p3','p4'].sort();
+  for (const id of expected) {
+    const packet=received.get(id).filter(x=>x.type==='race:state').at(-1);
+    assert.ok(packet,'each connected player receives a race state');
+    assert.deepEqual(packet.players.map(p=>p.id).sort(),expected);
+    assert.equal(packet.players.find(p=>p.id==='host').worldX,304);
+    assert.ok(packet.sequence>0);
+  }
+});
+
+test('world coordinates are preserved in authoritative player snapshots', () => {
+  const m=new RoomManager(); const room=m.create({id:'host',name:'Host',socket:sock},'survival',true);
+  m.joinPrivate({id:'guest',name:'Guest',socket:sock},room.id);
+  m.start('host'); const state=m.rooms.get(room.id); clearTimeout(state.timer); state.status='racing'; state.startedAt=Date.now()-1000;
+  m.update('guest',{progress:8,worldX:1234,worldY:-220,offset:48,rotation:0.2});
+  const player=m.snapshot(state).players.find(p=>p.id==='guest');
+  assert.equal(player.worldX,1234); assert.equal(player.worldY,-220); assert.equal(player.sequence,1);
+});
