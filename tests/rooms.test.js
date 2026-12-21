@@ -130,3 +130,43 @@ test('elimination advances the player snapshot sequence and broadcasts the full 
   assert.deepEqual(event.players.map(p=>p.id).sort(),['guest','host']);
   assert.equal(event.players.find(p=>p.id==='guest').alive,false);
 });
+
+
+test('host can restart a finished race in the same room with all players reset', () => {
+  const messages = [];
+  const localSock = { readyState:1, send(raw) { messages.push(JSON.parse(raw)); } };
+  const m = new RoomManager();
+  const created = m.create({id:'host',name:'Host',socket:localSock},'distance',true);
+  m.joinPrivate({id:'guest',name:'Guest',socket:localSock},created.id);
+  const room = m.rooms.get(created.id);
+  room.status = 'racing'; room.startedAt = Date.now() - 5000;
+  m.update('host',{progress:500,worldX:900});
+  m.update('guest',{progress:700,worldX:1200});
+  room.status = 'finished'; room.winnerId = 'guest';
+  room.players.get('host').alive = false;
+  const previousSeed = room.seed;
+  const previousTarget = room.targetDistance;
+  const restarted = m.start('host');
+  assert.equal(restarted.id, created.id);
+  assert.equal(restarted.status, 'countdown');
+  assert.notEqual(room.seed, previousSeed);
+  assert.ok(room.targetDistance >= 1000 && room.targetDistance <= 3000);
+  assert.equal(room.winnerId, null);
+  for (const player of restarted.players) {
+    assert.equal(player.alive, true);
+    assert.equal(player.progress, 0);
+    assert.equal(player.worldX, 100);
+    assert.equal(player.finishedAt, null);
+  }
+  assert.ok(restarted.players.every(p => p.sequence > 0));
+  clearTimeout(room.timer);
+});
+
+test('only the host can restart a finished race', () => {
+  const m = new RoomManager();
+  const r = m.create({id:'host',name:'Host',socket:sock},'survival',true);
+  m.joinPrivate({id:'guest',name:'Guest',socket:sock},r.id);
+  const room = m.rooms.get(r.id); room.status = 'finished';
+  assert.throws(() => m.start('guest'), /Only the room host/);
+  assert.equal(room.status, 'finished');
+});
