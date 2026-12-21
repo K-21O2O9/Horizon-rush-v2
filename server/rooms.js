@@ -74,7 +74,7 @@ class RoomManager {
   eliminate(userId, reason = 'eliminated') {
     const room = this.getForUser(userId); if (!room || room.status !== 'racing') return;
     const p = room.players.get(userId); if (!p || !p.alive) return;
-    p.alive = false; p.state = 'eliminated';
+    p.alive = false; p.state = 'eliminated'; p.updatedAt = Date.now(); p.sequence++;
     this.broadcast(room, { type: 'player:eliminated', playerId: userId, reason, players: this.publicPlayers(room) });
     this.finishIfDone(room);
   }
