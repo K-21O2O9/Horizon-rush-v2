@@ -2253,7 +2253,7 @@ function burst(x, y, n, c) {
 }
 
 function act(a) {
-  if (paused) return;
+  if (paused || (window.HRMP?.active && window.HRMP?.mode === 'distance' && window.HRMP?.eliminated)) return;
   if (state !== 'play') { if (state === 'title' || T > 0.6) { reset(); state = 'play'; T = 0; } return; }
   const jMv = getMove('jump'), rMv = getMove('run'), sMv = getMove('super'), tMv = getMove('trick');
 
@@ -3790,11 +3790,12 @@ function frame(now) {
     if (state === 'over') {
       label(`${Math.floor(score)} m, ${total()} pts, best ${best}`, W / 2, H * 0.16 + 40, 18);
       label(nb ? `NEW BEST! +◆ ${earnedOrbs}` : `+◆ ${earnedOrbs} earned • ${best - total() + 1} pts to best`, W / 2, H * 0.16 + 68, 16);
-      if (T > 0.6) label('Tap to run again', W / 2, H * 0.16 + 102, 15);
+      if (T > 0.6 && !(window.HRMP?.active && window.HRMP?.mode === 'distance' && window.HRMP?.eliminated)) label('Tap to run again', W / 2, H * 0.16 + 102, 15);
       g.fillStyle = '#ff6fa8'; g.fillRect(W / 2 - 70, H * 0.16 + 114, 140 * Math.max(0, 1 - T / OVER), 4);
     }
   }
-  if (state === 'over' && T >= OVER) toMenu();
+  const distanceSpectating = window.HRMP?.active && window.HRMP?.mode === 'distance' && window.HRMP?.eliminated;
+  if (state === 'over' && T >= OVER && !distanceSpectating) toMenu();
   if (state !== shown) { shown = state; if (state === 'title') page('home'); else m.hidden = true; }
   tb.hidden = !arr && (!cfg.btn || state !== 'play' || paused);
   pb.hidden = true; hpb.hidden = state !== 'play' || arr;
