@@ -35,7 +35,7 @@ class RoomManager {
   joinRoom(room, user) {
     if (room.players.size >= this.maxPlayers) throw new Error('Room is full');
     const p = { id: user.id, name: String(user.name || 'Runner').slice(0, 20), socket: user.socket,
-      alive: true, progress: 0, state: 'run', worldX: 100, worldY: 0, offset: 40, rotation: 0, sequence: 0, updatedAt: Date.now(), finishedAt: null };
+      alive: true, progress: 0, state: 'run', worldX: 100, worldY: 0, offset: 40, rotation: 0, skin: 0, effect: 0, sequence: 0, updatedAt: Date.now(), finishedAt: null };
     room.players.set(user.id, p); this.userRooms.set(user.id, room.id);
     this.broadcast(room, { type: 'room:update', room: this.snapshot(room) });
   }
@@ -66,11 +66,13 @@ class RoomManager {
     const plausibleMax = elapsedSeconds * 20 + 35; // game speed is normally <=15 m/s; small network/clock tolerance
     p.progress = Math.max(p.progress, Math.min(plausibleMax, 1000000, Math.max(0, progress)));
     p.state = ['run','jump','fall','dash','flip','slide'].includes(data.state) ? data.state : 'run';
-    const worldX = Number(data.worldX), worldY = Number(data.worldY), offset = Number(data.offset), rotation = Number(data.rotation);
+    const worldX = Number(data.worldX), worldY = Number(data.worldY), offset = Number(data.offset), rotation = Number(data.rotation), skin = Number(data.skin), effect = Number(data.effect);
     if (Number.isFinite(worldX)) p.worldX = Math.max(-100000, Math.min(10000000, worldX));
     if (Number.isFinite(worldY)) p.worldY = Math.max(-2000, Math.min(2000, worldY));
     if (Number.isFinite(offset)) p.offset = Math.max(0, Math.min(200, offset));
     if (Number.isFinite(rotation)) p.rotation = Math.max(-Math.PI * 2, Math.min(Math.PI * 2, rotation));
+    if (Number.isInteger(skin)) p.skin = Math.max(0, Math.min(49, skin));
+    if (Number.isInteger(effect)) p.effect = Math.max(0, Math.min(49, effect));
     p.updatedAt = Date.now(); p.sequence++;
     if (room.mode === 'distance' && p.progress >= room.targetDistance) {
       p.finishedAt = Date.now(); p.alive = false;
@@ -107,7 +109,7 @@ class RoomManager {
     }
   }
   getForUser(userId) { const id = this.userRooms.get(userId); return id ? this.rooms.get(id) : null; }
-  publicPlayers(room) { return [...room.players.values()].map(({ id, name, alive, progress, state, worldX, worldY, offset, rotation, sequence, updatedAt, finishedAt }) => ({ id, name, alive, progress, state, worldX, worldY, offset, rotation, sequence, updatedAt, finishedAt })); }
+  publicPlayers(room) { return [...room.players.values()].map(({ id, name, alive, progress, state, worldX, worldY, offset, rotation, skin, effect, sequence, updatedAt, finishedAt }) => ({ id, name, alive, progress, state, worldX, worldY, offset, rotation, skin, effect, sequence, updatedAt, finishedAt })); }
   broadcastStates() {
     const serverTime = Date.now();
     for (const room of this.rooms.values()) {
