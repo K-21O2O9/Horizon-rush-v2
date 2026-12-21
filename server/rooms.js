@@ -60,14 +60,23 @@ class RoomManager {
   update(userId, data) {
     const room = this.getForUser(userId); if (!room || room.status !== 'racing') return;
     const p = room.players.get(userId); if (!p || !p.alive) return;
-    const progress = Number(data.progress);
-    if (!Number.isFinite(progress)) return;
-    const elapsedSeconds = Math.max(0, (Date.now() - room.startedAt) / 1000);
-    const plausibleMax = elapsedSeconds * 20 + 35; // game speed is normally <=15 m/s; small network/clock tolerance
-    p.progress = Math.max(p.progress, Math.min(plausibleMax, 1000000, Math.max(0, progress)));
-    p.state = ['run','jump','fall','dash','flip','slide'].includes(data.state) ? data.state : 'run';
+    const reportedProgress = Number(data.progress);
     const worldX = Number(data.worldX), worldY = Number(data.worldY), offset = Number(data.offset), rotation = Number(data.rotation), skin = Number(data.skin), effect = Number(data.effect);
-    if (Number.isFinite(worldX)) p.worldX = Math.max(-100000, Math.min(10000000, worldX));
+    if (!Number.isFinite(worldX) && !Number.isFinite(reportedProgress)) return;
+    // The runner's world coordinate is the source of truth. Distance uses the
+    // same 40 world-units-per-metre scale as the game simulation.
+    if (Number.isFinite(worldX)) {
+      const elapsedMs = Math.max(1, Date.now() - p.updatedAt);
+      const maxAdvance = elapsedMs * 0.95 + 28; // 950 world units/s plus packet jitter allowance
+      const acceptedX = Math.max(p.worldX - 28, Math.min(p.worldX + maxAdvance, worldX));
+      p.worldX = Math.max(100, Math.min(10000000, acceptedX));
+      p.progress = Math.max(p.progress, (p.worldX - 100) / 40);
+    } else {
+      const elapsedSeconds = Math.max(0, (Date.now() - room.startedAt) / 1000);
+      const plausibleMax = elapsedSeconds * 20 + 35;
+      p.progress = Math.max(p.progress, Math.min(plausibleMax, 1000000, Math.max(0, reportedProgress)));
+    }
+    p.state = ['run','jump','fall','dash','flip','slide'].includes(data.state) ? data.state : 'run';
     if (Number.isFinite(worldY)) p.worldY = Math.max(-2000, Math.min(2000, worldY));
     if (Number.isFinite(offset)) p.offset = Math.max(0, Math.min(200, offset));
     if (Number.isFinite(rotation)) p.rotation = Math.max(-Math.PI * 2, Math.min(Math.PI * 2, rotation));
