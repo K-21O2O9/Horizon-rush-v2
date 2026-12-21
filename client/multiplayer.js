@@ -35,7 +35,7 @@
       const span = Math.max(1, b.receivedAt - a.receivedAt);
       const t = Math.max(0, Math.min(1, (renderAt - a.receivedAt) / span));
       const mix = key => Number(a[key] || 0) + (Number(b[key] || 0) - Number(a[key] || 0)) * t;
-      return { ...b, worldX: mix('worldX'), progress: mix('progress'), worldY: mix('worldY'), offset: mix('offset'), rotation: mix('rotation') };
+      return { ...player, worldX: mix('worldX'), progress: mix('progress'), worldY: mix('worldY'), offset: mix('offset'), rotation: mix('rotation') };
     });
   }
   const $ = id => document.getElementById(id);
