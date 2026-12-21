@@ -70,6 +70,6 @@ wss.on('connection', (ws, req, url) => {
   ws.on('error', () => manager.leave(ws.user.id));
 });
 const heartbeat = setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; ws.ping(); } }, 25000);
-const stateBroadcast = setInterval(() => manager.broadcastStates(), 50);
+const stateBroadcast = setInterval(() => manager.broadcastStates(), 33);
 server.listen(PORT, '0.0.0.0', () => console.log(`Horizon Rush multiplayer listening on ${PORT}`));
 server.on('close', () => { clearInterval(heartbeat); clearInterval(stateBroadcast); });
