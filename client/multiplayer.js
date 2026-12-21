@@ -9,7 +9,8 @@
   const hud = document.createElement('div'); hud.id='hrmp-hud'; document.body.appendChild(hud);
   let socket = null, room = null, mode = null, selfId = null, connected = false, raceActive = false, lastSend = 0, lastProgress = 0, eliminated = false, racePlayers = [];
   const playerFrames = new Map();
-  const INTERPOLATION_MS = 120;
+  let frameRoomId = null;
+  const INTERPOLATION_MS = 100;
   function rememberPlayers(players) {
     const receivedAt = performance.now();
     for (const player of players || []) {
@@ -42,6 +43,7 @@
   const open = () => { modal.style.display='flex'; say(''); };
   const close = () => { modal.style.display='none'; };
   function renderRoom(r) {
+    if (frameRoomId !== r.id) { playerFrames.clear(); frameRoomId = r.id; }
     room = r; racePlayers = r.players || []; rememberPlayers(racePlayers); $('hrmp-room').hidden = false; $('hrmp-room-code').textContent = r.id; $('hrmp-room-mode').textContent = r.mode === 'survival' ? 'Infinite Survival' : `Random Distance · ${r.targetDistance} m`;
     $('hrmp-room-info').textContent = `${r.players.length}/4 players · ${r.status}`;
     const startButton = modal.querySelector('[data-act="ready"]');
@@ -98,7 +100,7 @@
   modal.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act);});
   function tick(progress,player,motion={}){
     if(!raceActive||eliminated||!connected)return;
-    const now=performance.now(); if(now-lastSend<50)return; lastSend=now;
+    const now=performance.now(); if(now-lastSend<33)return; lastSend=now;
     const n=Math.max(lastProgress,Number(progress)||0);lastProgress=n;
     let state='run';
     if(player?.slide>0)state='slide';
