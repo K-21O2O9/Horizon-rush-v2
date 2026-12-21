@@ -68,7 +68,7 @@ class RoomManager {
     if (Number.isFinite(worldX)) {
       const elapsedMs = Math.max(1, Date.now() - p.updatedAt);
       const maxAdvance = elapsedMs * 0.95 + 28; // 950 world units/s plus packet jitter allowance
-      const acceptedX = Math.max(p.worldX - 28, Math.min(p.worldX + maxAdvance, worldX));
+      const acceptedX = Math.max(p.worldX, Math.min(p.worldX + maxAdvance, worldX));
       p.worldX = Math.max(100, Math.min(10000000, acceptedX));
       p.progress = Math.max(p.progress, (p.worldX - 100) / 40);
     } else {
