@@ -109,7 +109,7 @@
     else if(player?.flip>0)state='flip';
     else if(player?.dash>0)state='dash';
     else if(player&&!player.ground)state=Number(player.vy)<0?'jump':'fall';
-    const packet={progress:n,state,worldX:Number(motion.worldX)||0,worldY:Number(motion.worldY)||0,offset:Number(motion.offset)||40,rotation:Number(motion.rotation)||0};
+    const packet={progress:n,state,worldX:Number(motion.worldX)||0,worldY:Number(motion.worldY)||0,offset:Number(motion.offset)||40,rotation:Number(motion.rotation)||0,skin:Number(motion.skin)||0,effect:Number(motion.effect)||0};
     try{send('race:update',packet);}catch{}
     if(mode==='distance'&&room?.targetDistance&&n>=room.targetDistance){raceActive=false;hud.style.display='none';}
   }
