@@ -71,10 +71,10 @@
     if(m.type==='room:joined'){renderRoom(m.room);say('Room ready. Invite friends with the code above.');}
     if(m.type==='room:update'){renderRoom(m.room);}
     if(m.type==='race:countdown'){say(`Race starts in ${m.seconds}…`);}
-    if(m.type==='race:start'){mode=m.mode;room=room||{};room.targetDistance=m.targetDistance;raceActive=true;eliminated=false;lastProgress=0;if(m.players){racePlayers=m.players;rememberPlayers(m.players);}close();hud.style.display='block'; if(window.HORIZON_START_MULTIPLAYER) window.HORIZON_START_MULTIPLAYER(m);}
+    if(m.type==='race:start'){mode=m.mode;room=room||{};room.status='racing';room.seed=m.seed;room.targetDistance=m.targetDistance;raceActive=true;eliminated=false;lastProgress=0;lastSend=0;playerFrames.clear();if(m.players){racePlayers=m.players;rememberPlayers(m.players);}close();hud.style.display='block'; if(window.HORIZON_START_MULTIPLAYER) window.HORIZON_START_MULTIPLAYER(m);}
     if(m.type==='race:state'){drawHud(m.players,m.winnerId); if(m.winnerId) showResult(m.winnerId,m.players);}
     if(m.type==='player:eliminated'){drawHud(m.players);}
-    if(m.type==='race:finished'){raceActive=false;drawHud(m.players,m.winnerId);showResult(m.winnerId,m.players);}
+    if(m.type==='race:finished'){raceActive=false;if(room)room.status='finished';drawHud(m.players,m.winnerId);showResult(m.winnerId,m.players);}
   }
   function drawHud(players,winnerId){
     racePlayers = players || [];
@@ -86,6 +86,8 @@
     const winner=players.find(p=>p.id===winnerId); open(); $('hrmp-room').hidden=false;
     $('hrmp-room-info').innerHTML=`<b>${winner?escapeHtml(winner.name)+' wins!':'No winner this round.'}</b><br>Race complete. Return to lobby to play again.`;
     $('hrmp-players').innerHTML=[...players].sort((a,b)=>b.progress-a.progress).map(p=>`<div class="player"><span class="orb"></span>${escapeHtml(p.name)} <span style="margin-left:auto">${p.finishedAt?(p.id===winnerId?'Winner':'Finished'):(p.alive?'Survived':'Eliminated')}</span></div>`).join('');
+    const startButton=modal.querySelector('[data-act="ready"]');
+    if(startButton){startButton.hidden=!!room?.hostId&&room.hostId!==selfId;startButton.textContent='Start another race';}
     say('');
   }
   async function act(a){
