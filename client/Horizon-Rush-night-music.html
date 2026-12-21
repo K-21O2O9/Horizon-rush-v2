@@ -2733,9 +2733,21 @@ function drawMultiplayerRunners() {
     // Use the authoritative world coordinate. Progress-based reconstruction drifts
     // when runners hit walls, climb, stumble, or have different movement speeds.
     const x = Number.isFinite(Number(player.worldX)) ? Number(player.worldX) : p.x + (progress - score) * 40;
-    if (x < cam.x - W * 1.2 || x > cam.x + W * 2.2) continue;
     const hash = String(player.id).split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
     const color = colors[hash % colors.length];
+    const worldY = Number.isFinite(Number(player.worldY)) ? Number(player.worldY) : p.y;
+    const playerY = worldY - (Number(player.offset) || 40);
+    const markerX = clamp(x, cam.x + 30, cam.x + W - 30);
+    const markerY = clamp(playerY, cam.y + 70, cam.y + H - 70);
+    if (markerX !== x || markerY !== playerY) {
+      // Keep every opponent represented even when they are outside this camera view.
+      g.save(); g.globalAlpha = player.alive ? 0.95 : 0.45;
+      dot(markerX, markerY, 8, color);
+      label(String(player.name || 'Runner').slice(0, 12), markerX, markerY - 14, 9);
+      label(Math.round(progress - score) + ' m', markerX, markerY + 23, 8);
+      g.restore();
+      continue;
+    }
     const phase = T * 1.7 + progress * 0.035;
     const targetPose = player.state === 'slide'
       ? [-1.15, 1.55, 0.1, 1.15, 1.9, -1.35, 0.3, 0.7, 0.8]
@@ -2758,7 +2770,7 @@ function drawMultiplayerRunners() {
       cached.rotation += delta * (1 - Math.exp(-Math.max(0, RD || 0) * 20));
     }
     const k = skeleton(cached.pose);
-    const y = Number.isFinite(Number(player.worldY)) ? Number(player.worldY) - (Number(player.offset) || 40) : p.y - 40;
+    const y = playerY;
     g.save();
     g.globalAlpha = player.alive ? 0.96 : 0.35;
     g.translate(x, y);
