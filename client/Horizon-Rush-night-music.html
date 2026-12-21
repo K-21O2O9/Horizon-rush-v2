@@ -1004,6 +1004,9 @@ if (!st.orbZeroV1) {
 }
 
 const cfg = load('wr_cfg', { vm: 0.8, vu: 0.5, vs: 0.8, q: 2, btn: 0, ink: 0, sc: 0, sil: 0, tr: 0, skin: 0, fx: 0, flashy: 1, mv: {}, keys: {} });
+// Ghost Run is disabled globally; legacy saved preferences cannot re-enable it.
+cfg.gh = 0;
+save('wr_cfg', cfg);
 // Flashy visuals can be disabled from Settings; the preference persists with the game config.
 let flashyVisuals = cfg.flashy !== 0;
 function applyVisualMode() {
@@ -2725,17 +2728,24 @@ function drawMultiplayerRunners() {
     const progress = Number(player.progress) || 0;
     const x = p.x + (progress - score) * 40;
     if (Math.abs(x - p.x) > W * 1.15) continue;
-    const platform = plats.find(q => x >= q.x && x <= q.x + q.w);
-    if (!platform) continue;
     const hash = String(player.id).split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
     const color = colors[hash % colors.length];
     const phase = T * 1.7 + progress * 0.035;
-    const pose = ninja(phase, player.state === 'slide' ? 0.38 : 0.08);
+    const pose = player.state === 'slide'
+      ? [-1.15, 1.55, 0.1, 1.15, 1.9, -1.35, 0.3, 0.7, 0.8]
+      : player.state === 'jump'
+        ? [0.25, 1.35, 1.7, -0.5, 0.9, -1, 1, 2.2, 0.6]
+        : player.state === 'fall'
+          ? [0.08, 1, 1.6, 0.3, 1.5, 1.7, 0.7, -1.6, 0.7]
+          : player.state === 'flip'
+            ? [0.7, 2, 2.4, 1.7, 2.3, 1, 1.5, 0.8, 1.6]
+            : ninja(phase, player.state === 'dash' ? 0.1 : 0.08);
     const k = skeleton(pose);
-    const y = platform.y - 40;
+    const y = Number.isFinite(Number(player.worldY)) ? Number(player.worldY) - (Number(player.offset) || 40) : p.y - 40;
     g.save();
     g.globalAlpha = player.alive ? 0.92 : 0.35;
     g.translate(x, y);
+    g.rotate(Number(player.rotation) || 0);
     g.scale(0.82, 0.82);
     figure(k, color, color);
     g.restore();
@@ -3705,7 +3715,9 @@ function frame(now) {
     const n = Math.max(1, Math.ceil(dt / 0.0171));
     for (let i = 0; i < n && state === 'play' && freeze <= 0; i++) update(dt / n);
   }
-  if (state === 'play' && window.HRMP?.active) window.HRMP.tick(score, p);
+  if (state === 'play' && window.HRMP?.active) {
+    window.HRMP.tick(score, p, { worldY: p.y, offset: p.off, rotation: p.rot || 0 });
+  }
   if (state === 'play' && freeze <= 0) ghostUp(dt); hurtT -= dt;
   const lag = GH && !GH.dead ? p.x - GH.x : 0;
   camr = lerp(camr, p.dash > 0 ? -0.01 : p.stumble > 0.5 ? 0.015 : 0, 1 - Math.exp(-dt * 7));
@@ -3826,7 +3838,6 @@ function page(n) {
         btn('Run', 'play') + btn('Multiplayer · 4 Players', 'multi') + btn('Rush mode', 'rush') +
         btn('Night Market ◆ ' + fmtNum(st.orbs || 0), 'go:shop', 'nm-cta') +
         btn('Character', 'go:chr') +
-        btn('Ghost run: ' + (cfg.gh === 0 ? 'off' : 'on'), 'gh') +
         btn(isFS() ? 'Exit full screen' : '⛶ Full screen', 'fs') +
         btn('Settings', 'go:set');
   } else if (n === 'pause') {
@@ -3962,10 +3973,8 @@ function menu(d) {
   if (a === 'snd') { muted = !muted; cfg.mute = muted; syncMusic(); }
   if (a === 'wx') cfg.wx = ((cfg.wx || 0) + 1) % 6;
   if (a === 'q') { cfg.q = (cfg.q + 1) % 3; quality = cfg.q; resize(); }
-  if (a === 'gh') cfg.gh = cfg.gh === 0 ? 1 : 0;
   if (a === 'tb') cfg.btn = cfg.btn ? 0 : 1;
   save('wr_cfg', cfg);
-  if (a === 'gh') return page(state === 'play' ? 'set' : 'home');
   page(['ink','sc','sil','tr'].includes(a) ? 'chr' : 'set');
 }
 
