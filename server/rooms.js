@@ -41,9 +41,17 @@ class RoomManager {
   }
   start(userId) {
     const room = this.getForUser(userId); if (!room) throw new Error('Not in a room');
-    if (room.status !== 'waiting') throw new Error('Race already started');
+    if (!['waiting', 'finished'].includes(room.status)) throw new Error('Race already started');
     if (room.hostId !== userId) throw new Error('Only the room host can start the race');
     if (room.players.size < 2) throw new Error('At least 2 players are required');
+    clearTimeout(room.timer); room.timer = null;
+    room.seed = seed(); room.targetDistance = room.mode === 'distance' ? distance() : null;
+    room.winnerId = null; room.snapshotSequence = 0;
+    for (const p of room.players.values()) {
+      p.alive = true; p.progress = 0; p.state = 'run';
+      p.worldX = 100; p.worldY = 0; p.offset = 40; p.rotation = 0;
+      p.finishedAt = null; p.updatedAt = Date.now(); p.sequence++;
+    }
     room.status = 'countdown'; room.startedAt = Date.now();
     this.broadcast(room, { type: 'race:countdown', seconds: 3, mode: room.mode, seed: room.seed, targetDistance: room.targetDistance });
     room.timer = setTimeout(() => { room.status = 'racing'; room.startedAt = Date.now(); this.broadcast(room, { type: 'race:start', mode: room.mode, seed: room.seed, targetDistance: room.targetDistance, startedAt: room.startedAt, players: this.publicPlayers(room) }); }, 3000);
