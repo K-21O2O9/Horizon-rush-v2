@@ -3739,8 +3739,11 @@ function frame(now) {
   camr = lerp(camr, p.dash > 0 ? -0.01 : p.stumble > 0.5 ? 0.015 : 0, 1 - Math.exp(-dt * 7));
   zoom = lerp(zoom, p.flip > 0 || p.roll > 0 ? 1.09 : p.dash > 0 ? 0.94 : lag > W * 0.2 ? 0.86 : 1, 1 - Math.exp(-dt * 6));
   camA = lerp(camA, clamp((lag + 70) / W, H > W ? 0.2 : 0.28, 0.55), 1 - Math.exp(-dt * 3));
-  const tx = p.x - W * camA, ty = p.y - H * 0.64 + (state === 'play' && p.ground ? Math.sin(p.ph * 2) * (p.dash > 0 ? 3.5 : 2) : 0);
-  cam.x = tx; if (state !== 'over') cam.y = lerp(cam.y, ty, 1 - Math.exp(-dt * 5));
+  const spectator = window.HRMP?.spectatingPlayer;
+  const focusX = spectator ? Number(spectator.worldX) : p.x;
+  const focusY = spectator ? Number(spectator.worldY) - (Number(spectator.offset) || 40) : p.y;
+  const tx = focusX - W * camA, ty = focusY - H * 0.64 + (!spectator && state === 'play' && p.ground ? Math.sin(p.ph * 2) * (p.dash > 0 ? 3.5 : 2) : 0);
+  cam.x = lerp(cam.x, tx, spectator ? 1 - Math.exp(-dt * 9) : 1); if (state !== 'over' || spectator) cam.y = lerp(cam.y, ty, 1 - Math.exp(-dt * (spectator ? 9 : 5)));
   shake *= Math.exp(-dt * 10);
 
   g.setTransform(DPR * S, 0, 0, DPR * S, 0, 0);
