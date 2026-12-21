@@ -9,13 +9,15 @@
   const hud = document.createElement('div'); hud.id='hrmp-hud'; document.body.appendChild(hud);
   let socket = null, room = null, mode = null, selfId = null, connected = false, raceActive = false, lastSend = 0, lastProgress = 0, eliminated = false, racePlayers = [];
   const playerFrames = new Map();
-  const INTERPOLATION_MS = 100;
+  const INTERPOLATION_MS = 120;
   function rememberPlayers(players) {
     const receivedAt = performance.now();
     for (const player of players || []) {
       const frames = playerFrames.get(player.id) || [];
+      const sequence = Number(player.sequence) || 0;
+      if (frames.length && sequence <= (Number(frames[frames.length - 1].sequence) || 0)) continue;
       frames.push({ ...player, receivedAt });
-      if (frames.length > 6) frames.shift();
+      if (frames.length > 12) frames.shift();
       playerFrames.set(player.id, frames);
     }
   }
@@ -24,6 +26,7 @@
     return racePlayers.map(player => {
       const frames = playerFrames.get(player.id);
       if (!frames?.length) return player;
+      if (frames.length === 1) return frames[0];
       let a = frames[0], b = frames[frames.length - 1];
       for (let i = 1; i < frames.length; i++) {
         if (frames[i].receivedAt >= renderAt) { a = frames[i - 1]; b = frames[i]; break; }
@@ -31,7 +34,7 @@
       const span = Math.max(1, b.receivedAt - a.receivedAt);
       const t = Math.max(0, Math.min(1, (renderAt - a.receivedAt) / span));
       const mix = key => Number(a[key] || 0) + (Number(b[key] || 0) - Number(a[key] || 0)) * t;
-      return { ...b, progress: mix('progress'), worldY: mix('worldY'), offset: mix('offset'), rotation: mix('rotation') };
+      return { ...b, worldX: mix('worldX'), progress: mix('progress'), worldY: mix('worldY'), offset: mix('offset'), rotation: mix('rotation') };
     });
   }
   const $ = id => document.getElementById(id);
@@ -66,7 +69,7 @@
     if(m.type==='room:joined'){renderRoom(m.room);say('Room ready. Invite friends with the code above.');}
     if(m.type==='room:update'){renderRoom(m.room);}
     if(m.type==='race:countdown'){say(`Race starts in ${m.seconds}…`);}
-    if(m.type==='race:start'){mode=m.mode;room=room||{};room.targetDistance=m.targetDistance;raceActive=true;eliminated=false;lastProgress=0;close();hud.style.display='block'; if(window.HORIZON_START_MULTIPLAYER) window.HORIZON_START_MULTIPLAYER(m);}
+    if(m.type==='race:start'){mode=m.mode;room=room||{};room.targetDistance=m.targetDistance;raceActive=true;eliminated=false;lastProgress=0;if(m.players){racePlayers=m.players;rememberPlayers(m.players);}close();hud.style.display='block'; if(window.HORIZON_START_MULTIPLAYER) window.HORIZON_START_MULTIPLAYER(m);}
     if(m.type==='race:state'){drawHud(m.players,m.winnerId); if(m.winnerId) showResult(m.winnerId,m.players);}
     if(m.type==='player:eliminated'){drawHud(m.players);}
     if(m.type==='race:finished'){raceActive=false;drawHud(m.players,m.winnerId);showResult(m.winnerId,m.players);}
@@ -102,7 +105,7 @@
     else if(player?.flip>0)state='flip';
     else if(player?.dash>0)state='dash';
     else if(player&&!player.ground)state=Number(player.vy)<0?'jump':'fall';
-    const packet={progress:n,state,worldY:Number(motion.worldY)||0,offset:Number(motion.offset)||40,rotation:Number(motion.rotation)||0};
+    const packet={progress:n,state,worldX:Number(motion.worldX)||0,worldY:Number(motion.worldY)||0,offset:Number(motion.offset)||40,rotation:Number(motion.rotation)||0};
     try{send('race:update',packet);}catch{}
     if(mode==='distance'&&room?.targetDistance&&n>=room.targetDistance){raceActive=false;hud.style.display='none';}
   }
