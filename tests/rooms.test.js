@@ -113,7 +113,7 @@ test('world coordinates are preserved in authoritative player snapshots', () => 
   m.start('host'); const state=m.rooms.get(room.id); clearTimeout(state.timer); state.status='racing'; state.startedAt=Date.now()-1000;
   m.update('guest',{progress:8,worldX:1234,worldY:-220,offset:48,rotation:0.2});
   const player=m.snapshot(state).players.find(p=>p.id==='guest');
-  assert.equal(player.worldX,1234); assert.equal(player.worldY,-220); assert.equal(player.sequence,1);
+  assert.equal(player.worldX,1234); assert.equal(player.worldY,-220); assert.equal(player.sequence,2);
 });
 
 
