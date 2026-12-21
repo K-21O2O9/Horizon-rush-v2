@@ -2719,19 +2719,25 @@ function drawRunner(dt) {
 }
 
 
+const multiplayerRenderCache = new Map();
 function drawMultiplayerRunners() {
   if (!window.HRMP?.active) return;
   const players = window.HRMP.players || [];
   const colors = ['#62eaff', '#ff75b4', '#ffe07b', '#8dffbf'];
+  const visibleIds = new Set();
   for (const player of players) {
+    // The local runner is drawn by drawRunner(); render every other room member here.
     if (player.id === window.HRMP.selfId) continue;
+    visibleIds.add(player.id);
     const progress = Number(player.progress) || 0;
-    const x = p.x + (progress - score) * 40;
-    if (Math.abs(x - p.x) > W * 1.15) continue;
+    // Use the authoritative world coordinate. Progress-based reconstruction drifts
+    // when runners hit walls, climb, stumble, or have different movement speeds.
+    const x = Number.isFinite(Number(player.worldX)) ? Number(player.worldX) : p.x + (progress - score) * 40;
+    if (x < cam.x - W * 1.2 || x > cam.x + W * 2.2) continue;
     const hash = String(player.id).split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
     const color = colors[hash % colors.length];
     const phase = T * 1.7 + progress * 0.035;
-    const pose = player.state === 'slide'
+    const targetPose = player.state === 'slide'
       ? [-1.15, 1.55, 0.1, 1.15, 1.9, -1.35, 0.3, 0.7, 0.8]
       : player.state === 'jump'
         ? [0.25, 1.35, 1.7, -0.5, 0.9, -1, 1, 2.2, 0.6]
@@ -2740,20 +2746,32 @@ function drawMultiplayerRunners() {
           : player.state === 'flip'
             ? [0.7, 2, 2.4, 1.7, 2.3, 1, 1.5, 0.8, 1.6]
             : ninja(phase, player.state === 'dash' ? 0.1 : 0.08);
-    const k = skeleton(pose);
+    let cached = multiplayerRenderCache.get(player.id);
+    if (!cached) {
+      cached = { pose: targetPose.slice(), rotation: Number(player.rotation) || 0 };
+      multiplayerRenderCache.set(player.id, cached);
+    } else {
+      const blend = 1 - Math.exp(-Math.max(0, RD || 0) * 18);
+      cached.pose = targetPose.map((angle, i) => (cached.pose[i] || 0) + (angle - (cached.pose[i] || 0)) * blend);
+      const targetRotation = Number(player.rotation) || 0;
+      const delta = Math.atan2(Math.sin(targetRotation - cached.rotation), Math.cos(targetRotation - cached.rotation));
+      cached.rotation += delta * (1 - Math.exp(-Math.max(0, RD || 0) * 20));
+    }
+    const k = skeleton(cached.pose);
     const y = Number.isFinite(Number(player.worldY)) ? Number(player.worldY) - (Number(player.offset) || 40) : p.y - 40;
     g.save();
-    g.globalAlpha = player.alive ? 0.92 : 0.35;
+    g.globalAlpha = player.alive ? 0.96 : 0.35;
     g.translate(x, y);
-    g.rotate(Number(player.rotation) || 0);
+    g.rotate(cached.rotation);
     g.scale(0.82, 0.82);
     figure(k, color, color);
     g.restore();
     g.save();
-    g.globalAlpha = player.alive ? 0.9 : 0.45;
+    g.globalAlpha = player.alive ? 0.96 : 0.45;
     label(String(player.name || 'Runner').slice(0, 18), x, y - 55, 11);
     g.restore();
   }
+  for (const id of multiplayerRenderCache.keys()) if (!players.some(player => player.id === id)) multiplayerRenderCache.delete(id);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -3716,7 +3734,7 @@ function frame(now) {
     for (let i = 0; i < n && state === 'play' && freeze <= 0; i++) update(dt / n);
   }
   if (state === 'play' && window.HRMP?.active) {
-    window.HRMP.tick(score, p, { worldY: p.y, offset: p.off, rotation: p.rot || 0 });
+    window.HRMP.tick(score, p, { worldX: p.x, worldY: p.y, offset: p.off, rotation: p.rot || 0 });
   }
   if (state === 'play' && freeze <= 0) ghostUp(dt); hurtT -= dt;
   const lag = GH && !GH.dead ? p.x - GH.x : 0;
