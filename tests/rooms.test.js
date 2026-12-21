@@ -95,6 +95,7 @@ test('every room member including host receives the same authoritative player ro
   for (const id of ['p2','p3','p4']) m.joinPrivate({id,name:id.toUpperCase(),socket:socketFor(id)},room.id);
   m.start('host');
   const state=m.rooms.get(room.id); clearTimeout(state.timer); state.status='racing'; state.startedAt=Date.now()-1000;
+  for (const player of state.players.values()) player.updatedAt=Date.now()-1000;
   for (const id of ['host','p2','p3','p4']) m.update(id,{progress:5,worldX:300+id.length,worldY:-50,state:'jump'});
   m.broadcastStates();
   const expected=['host','p2','p3','p4'].sort();
@@ -111,6 +112,7 @@ test('world coordinates are preserved in authoritative player snapshots', () => 
   const m=new RoomManager(); const room=m.create({id:'host',name:'Host',socket:sock},'survival',true);
   m.joinPrivate({id:'guest',name:'Guest',socket:sock},room.id);
   m.start('host'); const state=m.rooms.get(room.id); clearTimeout(state.timer); state.status='racing'; state.startedAt=Date.now()-1000;
+  state.players.get('guest').updatedAt=Date.now()-1500;
   m.update('guest',{progress:8,worldX:1234,worldY:-220,offset:48,rotation:0.2});
   const player=m.snapshot(state).players.find(p=>p.id==='guest');
   assert.equal(player.worldX,1234); assert.equal(player.worldY,-220); assert.equal(player.sequence,2);
@@ -177,6 +179,7 @@ test('player snapshots replicate equipped skin and effect selections', () => {
   const r = m.create({id:'host',name:'Host',socket:sock},'survival',true);
   m.joinPrivate({id:'guest',name:'Guest',socket:sock},r.id);
   m.start('host'); const room = m.rooms.get(r.id); clearTimeout(room.timer); room.status = 'racing'; room.startedAt = Date.now() - 1000;
+  room.players.get('guest').updatedAt=Date.now()-1000;
   m.update('guest',{progress:12,worldX:580,worldY:-40,skin:37,effect:42});
   const guest = m.snapshot(room).players.find(p=>p.id==='guest');
   assert.equal(guest.progress,12); assert.equal(guest.worldX,580);
@@ -192,7 +195,7 @@ test('authoritative world position determines the replicated metre distance', ()
   const r = m.create({id:'host',name:'Host',socket:sock},'survival',true);
   m.joinPrivate({id:'guest',name:'Guest',socket:sock},r.id);
   m.start('host'); const room=m.rooms.get(r.id); clearTimeout(room.timer); room.status='racing'; room.startedAt=Date.now()-1000;
-  room.players.get('guest').updatedAt=Date.now()-1000;
+  room.players.get('guest').updatedAt=Date.now()-2000;
   m.update('guest',{progress:999,worldX:1300,worldY:-20});
   const player=m.snapshot(room).players.find(p=>p.id==='guest');
   assert.equal(player.worldX,1300);
