@@ -132,5 +132,5 @@
     // The server decides the finish from its accepted world position; keep sending until it confirms.
   }
   function eliminate(reason='fell'){if(!raceActive||eliminated)return;eliminated=true;try{send('race:eliminate',{reason});}catch{};selectSpectator();say('You are eliminated. Choose a living runner to spectate.');}
-  window.HRMP={open,close,tick,eliminate,get active(){return raceActive},get mode(){return mode},get room(){return room},get players(){return interpolatedPlayers()},get selfId(){return selfId},get spectatingPlayer(){return eliminated ? interpolatedPlayers().find(p=>p.id===spectateTargetId&&p.alive)||null : null}};
+  window.HRMP={open,close,tick,eliminate,get active(){return raceActive},get mode(){return mode},get room(){return room},get players(){return interpolatedPlayers()},get selfId(){return selfId},get spectatingPlayer(){return eliminated ? interpolatedPlayers().find(p=>p.id===spectateTargetId&&p.alive)||null : null},get eliminated(){return eliminated}};
 })();
