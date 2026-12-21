@@ -66,3 +66,21 @@ test('distance race finishes with no winner when all runners are eliminated', ()
   assert.equal(room.status,'finished');
   assert.equal(room.winnerId,null);
 });
+
+
+test('race snapshots retain bounded live position and animation state', () => {
+  const m = new RoomManager();
+  const a = m.create({id:'a',name:'A',socket:sock},'survival',true);
+  m.joinPrivate({id:'b',name:'B',socket:sock},a.id);
+  m.start('a');
+  const room = m.rooms.get(a.id);
+  clearTimeout(room.timer); room.status = 'racing'; room.startedAt = Date.now() - 1000;
+  m.update('b', {progress:12, state:'fall', worldY:-145, offset:52, rotation:0.4});
+  const b = m.snapshot(room).players.find(p => p.id === 'b');
+  assert.equal(b.progress,12); assert.equal(b.state,'fall');
+  assert.equal(b.worldY,-145); assert.equal(b.offset,52); assert.equal(b.rotation,0.4);
+  m.update('b', {progress:13, state:'run', worldY:9000, offset:999, rotation:99});
+  const bounded = m.snapshot(room).players.find(p => p.id === 'b');
+  assert.equal(bounded.worldY,2000); assert.equal(bounded.offset,200);
+  assert.ok(bounded.rotation <= Math.PI * 2);
+});
