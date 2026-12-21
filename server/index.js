@@ -7,11 +7,14 @@ const { WebSocketServer } = require('ws');
 const { randomUUID } = require('node:crypto');
 const { RoomManager } = require('./rooms');
 const PORT = Number(process.env.PORT || 10000);
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+// Fail closed to the production website and this service when no explicit
+// deployment allowlist is supplied. Native clients without an Origin remain supported.
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'https://k210209-studios.online,https://www.k210209-studios.online,https://horizon-rush-v2.onrender.com')
+  .split(',').map(s => s.trim()).filter(Boolean);
 const manager = new RoomManager({ maxPlayers: Math.min(4, Math.max(2, Number(process.env.MAX_PLAYERS_PER_ROOM || 4))), emptyTtlMs: Number(process.env.ROOM_EMPTY_TTL_MS || 60000) });
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
-  if (origin && allowedOrigins.length && !allowedOrigins.includes(origin)) { res.writeHead(403); return res.end('Origin not allowed'); }
+  if (origin && !allowedOrigins.includes(origin)) { res.writeHead(403); return res.end('Origin not allowed'); }
   res.setHeader('Access-Control-Allow-Origin', origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
