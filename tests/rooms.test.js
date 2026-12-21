@@ -170,3 +170,18 @@ test('only the host can restart a finished race', () => {
   assert.throws(() => m.start('guest'), /Only the room host/);
   assert.equal(room.status, 'finished');
 });
+
+
+test('player snapshots replicate equipped skin and effect selections', () => {
+  const m = new RoomManager();
+  const r = m.create({id:'host',name:'Host',socket:sock},'survival',true);
+  m.joinPrivate({id:'guest',name:'Guest',socket:sock},r.id);
+  m.start('host'); const room = m.rooms.get(r.id); clearTimeout(room.timer); room.status = 'racing'; room.startedAt = Date.now() - 1000;
+  m.update('guest',{progress:12,worldX:580,worldY:-40,skin:37,effect:42});
+  const guest = m.snapshot(room).players.find(p=>p.id==='guest');
+  assert.equal(guest.progress,12); assert.equal(guest.worldX,580);
+  assert.equal(guest.skin,37); assert.equal(guest.effect,42);
+  m.update('guest',{progress:13,skin:999,effect:-5});
+  const bounded = m.snapshot(room).players.find(p=>p.id==='guest');
+  assert.equal(bounded.skin,49); assert.equal(bounded.effect,0);
+});
