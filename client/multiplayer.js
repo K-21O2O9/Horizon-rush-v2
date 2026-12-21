@@ -129,7 +129,7 @@
     else if(player&&!player.ground)state=Number(player.vy)<0?'jump':'fall';
     const packet={progress:n,state,worldX:Number(motion.worldX)||0,worldY:Number(motion.worldY)||0,offset:Number(motion.offset)||40,rotation:Number(motion.rotation)||0,skin:Number(motion.skin)||0,effect:Number(motion.effect)||0};
     try{send('race:update',packet);}catch{}
-    if(mode==='distance'&&room?.targetDistance&&n>=room.targetDistance){raceActive=false;hud.style.display='none';}
+    // The server decides the finish from its accepted world position; keep sending until it confirms.
   }
   function eliminate(reason='fell'){if(!raceActive||eliminated)return;eliminated=true;try{send('race:eliminate',{reason});}catch{};selectSpectator();say('You are eliminated. Choose a living runner to spectate.');}
   window.HRMP={open,close,tick,eliminate,get active(){return raceActive},get mode(){return mode},get room(){return room},get players(){return interpolatedPlayers()},get selfId(){return selfId},get spectatingPlayer(){return eliminated ? interpolatedPlayers().find(p=>p.id===spectateTargetId&&p.alive)||null : null}};
