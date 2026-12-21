@@ -185,3 +185,19 @@ test('player snapshots replicate equipped skin and effect selections', () => {
   const bounded = m.snapshot(room).players.find(p=>p.id==='guest');
   assert.equal(bounded.skin,49); assert.equal(bounded.effect,0);
 });
+
+
+test('authoritative world position determines the replicated metre distance', () => {
+  const m = new RoomManager();
+  const r = m.create({id:'host',name:'Host',socket:sock},'survival',true);
+  m.joinPrivate({id:'guest',name:'Guest',socket:sock},r.id);
+  m.start('host'); const room=m.rooms.get(r.id); clearTimeout(room.timer); room.status='racing'; room.startedAt=Date.now()-1000;
+  m.update('guest',{progress:999,worldX:1300,worldY:-20});
+  const player=m.snapshot(room).players.find(p=>p.id==='guest');
+  assert.equal(player.worldX,1300);
+  assert.equal(player.progress,30);
+  m.update('guest',{progress:5000,worldX:1000000});
+  const bounded=m.snapshot(room).players.find(p=>p.id==='guest');
+  assert.ok(bounded.worldX < 3000, 'teleport-sized client jumps are rejected');
+  assert.equal(bounded.progress,(bounded.worldX-100)/40);
+});
