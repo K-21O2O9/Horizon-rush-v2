@@ -8,12 +8,38 @@
   document.body.appendChild(modal);
   const hud = document.createElement('div'); hud.id='hrmp-hud'; document.body.appendChild(hud);
   let socket = null, room = null, mode = null, selfId = null, connected = false, raceActive = false, lastSend = 0, lastProgress = 0, eliminated = false, racePlayers = [];
+  const playerFrames = new Map();
+  const INTERPOLATION_MS = 100;
+  function rememberPlayers(players) {
+    const receivedAt = performance.now();
+    for (const player of players || []) {
+      const frames = playerFrames.get(player.id) || [];
+      frames.push({ ...player, receivedAt });
+      if (frames.length > 6) frames.shift();
+      playerFrames.set(player.id, frames);
+    }
+  }
+  function interpolatedPlayers() {
+    const renderAt = performance.now() - INTERPOLATION_MS;
+    return racePlayers.map(player => {
+      const frames = playerFrames.get(player.id);
+      if (!frames?.length) return player;
+      let a = frames[0], b = frames[frames.length - 1];
+      for (let i = 1; i < frames.length; i++) {
+        if (frames[i].receivedAt >= renderAt) { a = frames[i - 1]; b = frames[i]; break; }
+      }
+      const span = Math.max(1, b.receivedAt - a.receivedAt);
+      const t = Math.max(0, Math.min(1, (renderAt - a.receivedAt) / span));
+      const mix = key => Number(a[key] || 0) + (Number(b[key] || 0) - Number(a[key] || 0)) * t;
+      return { ...b, progress: mix('progress'), worldY: mix('worldY'), offset: mix('offset'), rotation: mix('rotation') };
+    });
+  }
   const $ = id => document.getElementById(id);
   const say = msg => { $('hrmp-error').textContent = msg || ''; };
   const open = () => { modal.style.display='flex'; say(''); };
   const close = () => { modal.style.display='none'; };
   function renderRoom(r) {
-    room = r; racePlayers = r.players || []; $('hrmp-room').hidden = false; $('hrmp-room-code').textContent = r.id; $('hrmp-room-mode').textContent = r.mode === 'survival' ? 'Infinite Survival' : `Random Distance · ${r.targetDistance} m`;
+    room = r; racePlayers = r.players || []; rememberPlayers(racePlayers); $('hrmp-room').hidden = false; $('hrmp-room-code').textContent = r.id; $('hrmp-room-mode').textContent = r.mode === 'survival' ? 'Infinite Survival' : `Random Distance · ${r.targetDistance} m`;
     $('hrmp-room-info').textContent = `${r.players.length}/4 players · ${r.status}`;
     const startButton = modal.querySelector('[data-act="ready"]');
     if (startButton) startButton.hidden = !!r.hostId && r.hostId !== selfId;
@@ -47,6 +73,7 @@
   }
   function drawHud(players,winnerId){
     racePlayers = players || [];
+    rememberPlayers(racePlayers);
     const sorted=[...players].sort((a,b)=>(b.alive-a.alive)||b.progress-a.progress);
     hud.innerHTML=`<div><b>${mode==='survival'?'INFINITE SURVIVAL':'DISTANCE RACE'}</b></div>`+sorted.map((p,i)=>`<div class="line ${p.alive?'':'dead'}"><span>${i+1}. ${escapeHtml(p.name)}</span><span>${p.finishedAt?'FINISHED':p.alive?Math.floor(p.progress)+'m':'OUT'}</span></div>`).join('')+(winnerId?'<div class="status">Race complete</div>':'');
   }
@@ -66,14 +93,19 @@
     } catch(e){say(e.message||'Something went wrong.');}
   }
   modal.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act);});
-  function tick(progress,player){
+  function tick(progress,player,motion={}){
     if(!raceActive||eliminated||!connected)return;
-    const now=performance.now(); if(now-lastSend<100)return; lastSend=now;
+    const now=performance.now(); if(now-lastSend<50)return; lastSend=now;
     const n=Math.max(lastProgress,Number(progress)||0);lastProgress=n;
-    let state='run';if(player?.slide>0)state='slide';else if(player?.dash>0)state='dash';else if(player?.flip>0)state='flip';else if(player&&!player.ground)state='jump';
-    try{send('race:update',{progress:n,state});}catch{}
+    let state='run';
+    if(player?.slide>0)state='slide';
+    else if(player?.flip>0)state='flip';
+    else if(player?.dash>0)state='dash';
+    else if(player&&!player.ground)state=Number(player.vy)<0?'jump':'fall';
+    const packet={progress:n,state,worldY:Number(motion.worldY)||0,offset:Number(motion.offset)||40,rotation:Number(motion.rotation)||0};
+    try{send('race:update',packet);}catch{}
     if(mode==='distance'&&room?.targetDistance&&n>=room.targetDistance){raceActive=false;hud.style.display='none';}
   }
   function eliminate(reason='fell'){if(!raceActive||eliminated)return;eliminated=true;try{send('race:eliminate',{reason});}catch{};say('You are eliminated. Watch the remaining racers.');}
-  window.HRMP={open,close,tick,eliminate,get active(){return raceActive},get mode(){return mode},get room(){return room},get players(){return racePlayers},get selfId(){return selfId}};
+  window.HRMP={open,close,tick,eliminate,get active(){return raceActive},get mode(){return mode},get room(){return room},get players(){return interpolatedPlayers()},get selfId(){return selfId}};
 })();
