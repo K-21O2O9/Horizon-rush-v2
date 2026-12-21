@@ -35,7 +35,7 @@ class RoomManager {
   joinRoom(room, user) {
     if (room.players.size >= this.maxPlayers) throw new Error('Room is full');
     const p = { id: user.id, name: String(user.name || 'Runner').slice(0, 20), socket: user.socket,
-      alive: true, progress: 0, state: 'run', updatedAt: Date.now(), finishedAt: null };
+      alive: true, progress: 0, state: 'run', worldY: 0, offset: 40, rotation: 0, updatedAt: Date.now(), finishedAt: null };
     room.players.set(user.id, p); this.userRooms.set(user.id, room.id);
     this.broadcast(room, { type: 'room:update', room: this.snapshot(room) });
   }
@@ -46,7 +46,7 @@ class RoomManager {
     if (room.players.size < 2) throw new Error('At least 2 players are required');
     room.status = 'countdown'; room.startedAt = Date.now();
     this.broadcast(room, { type: 'race:countdown', seconds: 3, mode: room.mode, seed: room.seed, targetDistance: room.targetDistance });
-    room.timer = setTimeout(() => { room.status = 'racing'; this.broadcast(room, { type: 'race:start', mode: room.mode, seed: room.seed, targetDistance: room.targetDistance, startedAt: Date.now() }); }, 3000);
+    room.timer = setTimeout(() => { room.status = 'racing'; room.startedAt = Date.now(); this.broadcast(room, { type: 'race:start', mode: room.mode, seed: room.seed, targetDistance: room.targetDistance, startedAt: room.startedAt }); }, 3000);
     return this.snapshot(room);
   }
   update(userId, data) {
@@ -57,7 +57,12 @@ class RoomManager {
     const elapsedSeconds = Math.max(0, (Date.now() - room.startedAt) / 1000);
     const plausibleMax = elapsedSeconds * 20 + 35; // game speed is normally <=15 m/s; small network/clock tolerance
     p.progress = Math.max(p.progress, Math.min(plausibleMax, 1000000, Math.max(0, progress)));
-    p.state = ['run','jump','dash','flip','slide'].includes(data.state) ? data.state : 'run'; p.updatedAt = Date.now();
+    p.state = ['run','jump','fall','dash','flip','slide'].includes(data.state) ? data.state : 'run';
+    const worldY = Number(data.worldY), offset = Number(data.offset), rotation = Number(data.rotation);
+    if (Number.isFinite(worldY)) p.worldY = Math.max(-2000, Math.min(2000, worldY));
+    if (Number.isFinite(offset)) p.offset = Math.max(0, Math.min(200, offset));
+    if (Number.isFinite(rotation)) p.rotation = Math.max(-Math.PI * 2, Math.min(Math.PI * 2, rotation));
+    p.updatedAt = Date.now();
     if (room.mode === 'distance' && p.progress >= room.targetDistance) {
       p.finishedAt = Date.now(); p.alive = false;
       if (!room.winnerId) room.winnerId = userId;
@@ -93,7 +98,7 @@ class RoomManager {
     }
   }
   getForUser(userId) { const id = this.userRooms.get(userId); return id ? this.rooms.get(id) : null; }
-  publicPlayers(room) { return [...room.players.values()].map(({ id, name, alive, progress, state, finishedAt }) => ({ id, name, alive, progress, state, finishedAt })); }
+  publicPlayers(room) { return [...room.players.values()].map(({ id, name, alive, progress, state, worldY, offset, rotation, updatedAt, finishedAt }) => ({ id, name, alive, progress, state, worldY, offset, rotation, updatedAt, finishedAt })); }
   snapshot(room) { return { id: room.id, mode: room.mode, private: room.private, status: room.status, hostId: room.hostId, seed: room.seed, targetDistance: room.targetDistance, players: this.publicPlayers(room), maxPlayers: this.maxPlayers }; }
   broadcast(room, msg) { for (const p of room.players.values()) if (p.socket?.readyState === 1) p.socket.send(JSON.stringify(msg)); }
 }
